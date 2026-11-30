@@ -16,6 +16,9 @@ services:
     environment:
       PYTHONUNBUFFERED: "1"
       APP_PASSWORD: ${APP_PASSWORD}
+      # бэкапы панели — в постоянном томе /data (по умолчанию /var/backups,
+      # который живёт внутри контейнера и пропадает при обновлении приложения)
+      BACKUP_ROOT: /data/backups/adminpanelaz
       NODE_AGENT_MTLS_DIR: /data/mtls
       NODE_AGENT_MTLS_CA_CERT: /data/mtls/ca.crt
       NODE_AGENT_MTLS_CLIENT_CERT: /data/mtls/panel.crt
@@ -142,6 +145,23 @@ services:
           echo "SERVE_FRONTEND=true" >> .env
           echo "FRONTEND_DIST_PATH=/data/app/frontend/dist" >> .env
         }
+
+        # BACKUP_ROOT по умолчанию /var/backups/adminpanelaz — это внутри контейнера,
+        # и при обновлении приложения (контейнер пересоздаётся) архивы пропадают.
+        # Держим бэкапы в /data, смонтированной из ${APP_DATA_DIR}.
+        if grep -q '^BACKUP_ROOT=' .env; then
+          sed -i 's|^BACKUP_ROOT=.*|BACKUP_ROOT=/data/backups/adminpanelaz|' .env
+        else
+          echo "BACKUP_ROOT=/data/backups/adminpanelaz" >> .env
+        fi
+        mkdir -p /data/backups/adminpanelaz
+        # Переезд архивов, созданных до обновления: контейнер ещё старый — копируем
+        if [ -d /var/backups/adminpanelaz ]; then
+          cp -an /var/backups/adminpanelaz/. /data/backups/adminpanelaz/ 2>/dev/null || true
+          echo "[adminpanelaz] бэкапы перенесены в /data/backups/adminpanelaz"
+        fi
+        # cp -a мог притащить права исходного каталога — возвращаем 0700
+        chmod 700 /data/backups/adminpanelaz 2>/dev/null || true
 
         # Диагностика не должна падать 500, если утилиты (systemctl/nginx) нет в контейнере
         python3 -c "import urllib.request;urllib.request.urlretrieve('https://raw.githubusercontent.com/freeeman007/umbrel-adminpanelaz/main/adminpanelaz/patch-diagnostics.py','/tmp/patch-diagnostics.py')" 2>/dev/null || true
